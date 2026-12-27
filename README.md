@@ -5,7 +5,7 @@
 
 A full-stack quantitative trading platform that backtests moving average strategies on historical equity data, evaluates risk-adjusted performance, and runs progressive Monte Carlo simulations to model uncertainty.
 
-**Stack:** Python (FastAPI) · Next.js 16 · TypeScript · Recharts · yfinance · NumPy/Pandas
+**Stack:** Python (FastAPI) · Next.js 16 · TypeScript · yfinance · NumPy/Pandas
 
 ---
 
@@ -29,16 +29,16 @@ A full-stack quantitative trading platform that backtests moving average strateg
 - **VaR 95% and VaR 99%** — worst-case portfolio value at each confidence level
 - Scenario cards: Optimistic (90th pct), Median (50th pct), Conservative (10th pct)
 
-### 4. Web Dashboard (Next.js + FastAPI)
-- Voltrex-inspired dark UI with purple radial gradient background
-- **Navbar** with live portfolio value and ticker
-- **Stats bar:** Portfolio Value · Total Return · Sharpe · Max Drawdown · VaR 95% · VaR 99% · Simulations Run
-- **Equity Curve / Returns chart** — tabbed, orange line chart
-- **Monte Carlo chart** — two tabs:
-  - *Paths:* 150 faded simulation lines + bold median (pure SVG)
-  - *Distribution:* histogram of final returns (teal = positive, red = negative)
-- **Right panel:** Deposit-style controls for ticker, strategy, windows, commission, slippage, simulation count
-- **Progressive simulation UI:** stage dots pulse 100 → 500k → 1k → 5k as paths fill in live
+### 4. Is It Real or Luck?
+- **Buy and hold benchmark** on the equity chart and next to the main metrics
+- **Luck test:** compares the strategy with 2,000 random ones that hold for the same number of days and trade about as often, but at random times
+- **Walk-forward test:** picks the best settings on 252 past days, trades the next 63 unseen days, then rolls forward
+
+### 5. Web Dashboard (Next.js + FastAPI)
+- Portfolio value on a chart you can drag across, with 1M, 3M, 1Y and All ranges
+- Buy and hold next to the chart and stats
+- Pass or fail for each check, with details one click away
+- Simulated year ahead that sharpens as more simulations finish
 
 ---
 
@@ -61,23 +61,27 @@ quant-project/
 │   │   └── backtester.py          # Position simulation + commission/slippage
 │   ├── metrics/
 │   │   └── performance.py         # Sharpe, drawdown, total return
+│   ├── validation/                # Benchmark, luck test, walk-forward
+│   ├── tests/
 │   └── monte_carlo/
 │       └── simulator.py           # Vectorized bootstrap MC (numpy matrix ops)
 │
 ├── frontend/                      # Next.js — deploy to Vercel
 │   ├── .env.local.example         # NEXT_PUBLIC_API_URL template
 │   ├── app/
-│   │   ├── page.tsx               # Main dashboard — progressive simulation logic
-│   │   ├── layout.tsx             # Root layout with Inter font
-│   │   └── globals.css            # Full dark theme (Voltrex-inspired)
+│   │   ├── page.tsx               # Landing page
+│   │   ├── app/page.tsx           # Dashboard at /app
+│   │   ├── layout.tsx             # Root layout and font
+│   │   └── globals.css            # All styles
 │   ├── components/
-│   │   ├── Sidebar.tsx            # Navbar
-│   │   ├── MetricsBar.tsx         # Stats bar (7 metrics)
-│   │   ├── ControlPanel.tsx       # Right panel (run/reset + all params)
-│   │   ├── ChartCard.tsx          # Equity/returns line chart
-│   │   ├── MonteCarloChart.tsx    # Multi-path SVG chart + histogram
-│   │   └── MonteCarloPanel.tsx    # Scenario cards
+│   │   ├── PriceChart.tsx         # Value over time, drag to read any day
+│   │   ├── Ticket.tsx             # Strategy, settings, run
+│   │   ├── Stocks.tsx             # Watchlist
+│   │   ├── Checks.tsx             # The three checks
+│   │   └── Outlook.tsx            # Simulated year ahead
 │   └── lib/
+│       ├── example.json           # Saved backtests shown on the landing page
+│       ├── format.ts
 │       └── api.ts                 # runBacktest() + runSimulate() with AbortSignal
 │
 ├── .gitignore
@@ -123,6 +127,12 @@ MC-only progressive update — same request shape, returns only MC fields (no eq
 
 ---
 
+### `GET /stocks`
+Last price, past-year change and a small price line for each watchlist stock. Stocks that fail to download are left out.
+
+### `POST /validate`
+Same request shape. Returns `luck_test` and `walk_forward`, each with a `passed` flag, or `available: false` and a `reason`. The luck test uses the settings you send. The walk-forward test searches its own settings, so it judges the type of strategy.
+
 ## How It Works
 
 ### Step 1 — Load Data
@@ -165,6 +175,13 @@ npm run dev
 # → http://localhost:3000
 ```
 
+### Tests
+```bash
+cd backend
+pip install pytest
+pytest tests
+```
+
 ## Deployment
 
 ### Backend → Railway / Render / Fly.io
@@ -180,8 +197,7 @@ npm run dev
 ---
 
 ## Supported Tickers
-
-SPY · AAPL · MSFT · NVDA · TSLA — any ticker supported by `yfinance` can be added.
+Search any ticker that yfinance supports. The watchlist shows AAPL, NVDA, TSLA, MSFT and SPY.
 
 ---
 
@@ -201,10 +217,9 @@ SPY · AAPL · MSFT · NVDA · TSLA — any ticker supported by `yfinance` can b
 
 ## Future Improvements
 
-- Multiple strategies (RSI, Bollinger Bands, mean reversion)
 - Portfolio optimization (multi-asset allocation)
 - Real-time paper trading mode
-- Walk-forward / out-of-sample validation
+- Parameter heatmap (is the best setting surrounded by bad ones?)
 
 ---
 

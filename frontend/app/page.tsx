@@ -1,291 +1,84 @@
-"use client";
-import { useState, useRef, useCallback } from 'react';
-import Sidebar from '../components/Sidebar';
-import MetricsBar from '../components/MetricsBar';
-import ControlPanel from '../components/ControlPanel';
-import ChartCard from '../components/ChartCard';
-import MonteCarloPanel from '../components/MonteCarloPanel';
-import MonteCarloChart from '../components/MonteCarloChart';
-import { runBacktest, runSimulate, type BacktestParams } from '../lib/api';
+import Link from 'next/link';
+import PriceChart from '../components/PriceChart';
+import example from '../lib/example.json';   // real backtests, 2020 to 2022, default settings
+import { NAMES, pct, STRATEGY_LABELS } from '../lib/format';
 
-// Stages: 100 → 500 → 1000 → 5000
-const MC_STAGES = [500, 1000, 5000] as const;
+const featured = example.runs[0];
+const best = Math.max(...example.runs.map(r => r.passed));
 
-type Metrics = {
-  portfolio_value: number;
-  total_return: number;
-  sharpe: number;
-  drawdown: number;
-  var_95: number;
-  var_99: number;
-};
+/** Both lines on one scale, drawn edge to edge. */
+function line(values: number[]) {
+  const all = [...example.equity, ...example.hold];
+  const lo = Math.min(...all);
+  const hi = Math.max(...all);
+  return 'M' + values.map((v, i) => `${((i / (values.length - 1)) * 1000).toFixed(1)} ${(4 + (1 - (v - lo) / (hi - lo)) * 392).toFixed(1)}`).join('L');
+}
 
-const defaultMetrics: Metrics = {
-  portfolio_value: 0,
-  total_return: 0,
-  sharpe: 0,
-  drawdown: 0,
-  var_95: 0,
-  var_99: 0,
-};
-
-type Params = BacktestParams;
-
-export default function DashboardPage() {
-  const [metrics, setMetrics]           = useState<Metrics>(defaultMetrics);
-  const [equityCurve, setEquityCurve]   = useState<{ date: string; value: number }[]>([]);
-  const [returns, setReturns]           = useState<{ date: string; value: number }[]>([]);
-  const [simulations, setSimulations]   = useState<any[]>([]);
-  const [mcPaths, setMcPaths]           = useState<number[][]>([]);
-  const [mcFinalValues, setMcFinalValues] = useState<number[]>([]);
-  const [mcSimCount, setMcSimCount]     = useState(0);
-  const [dates, setDates]               = useState<string[]>([]);
-  const [loading, setLoading]           = useState(false);
-  const [simStage, setSimStage]         = useState<number | null>(null);
-  const [chartTab, setChartTab]         = useState<'equity' | 'returns'>('equity');
-
-  // Abort controller ref — cancel in-progress run when a new one starts
-  const abortRef = useRef<AbortController | null>(null);
-
-  const [form, setForm] = useState<Params>({
-    ticker: 'AAPL',
-    strategy: 'moving_average',
-    shortWindow: 20,
-    longWindow: 50,
-    rsiPeriod: 14,
-    rsiOversold: 30,
-    rsiOverbought: 70,
-    bbWindow: 20,
-    bbNumStd: 2.0,
-    mrWindow: 20,
-    mrZThreshold: 1.5,
-    simulations: 1000,
-    commission: 0.001,
-    slippage: 0.0005,
-  });
-
-  const handleChange = (key: keyof Params, value: any) => {
-    setForm(prev => ({ ...prev, [key]: value }));
-  };
-
-  const applyMcResult = useCallback((result: any) => {
-    setMcPaths(result.paths         ?? []);
-    setMcFinalValues(result.final_values ?? []);
-    setMcSimCount(result.simulation_count ?? 0);
-    setSimulations(result.monte_carlo ?? []);
-    setMetrics(prev => ({
-      ...prev,
-      var_95: result.var_95 ?? prev.var_95,
-      var_99: result.var_99 ?? prev.var_99,
-    }));
-  }, []);
-
-  const handleRun = async (params: Params) => {
-    // Cancel any previous in-progress run
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const sig = controller.signal;
-
-    setLoading(true);
-    setSimStage(100);
-
-    // ── Stage 1: full backtest + 100 MC sims ──────────────────
-    try {
-      const result = await runBacktest(params, sig);
-      if (sig.aborted) return;
-
-      const rawEquity: number[] = result.equity_curve ?? [];
-      const rawDates:  string[] = result.dates         ?? [];
-
-      setMetrics({
-        portfolio_value: rawEquity[rawEquity.length - 1] ?? 0,
-        total_return:    result.total_return ?? 0,
-        sharpe:          result.sharpe       ?? 0,
-        drawdown:        result.drawdown     ?? 0,
-        var_95:          result.var_95       ?? 0,
-        var_99:          result.var_99       ?? 0,
-      });
-      setEquityCurve(rawEquity.map((v, i) => ({ date: rawDates[i] ?? '', value: Math.round(v) })));
-      setReturns(rawEquity.map((v, i) => ({
-        date: rawDates[i] ?? '',
-        value: i === 0 ? 0 : parseFloat((((v - rawEquity[i - 1]) / rawEquity[i - 1]) * 100).toFixed(4)),
-      })));
-      setDates(rawDates);
-      applyMcResult(result);
-    } catch (e: any) {
-      if (e?.name === 'AbortError') return;
-      alert('Backtest failed: ' + (e?.message ?? 'Unknown error'));
-      setLoading(false);
-      setSimStage(null);
-      return;
-    }
-
-    // ── Stages 2–4: progressive MC refinement (capped by params.simulations) ──
-    for (const n of MC_STAGES.filter(n => n <= params.simulations)) {
-      if (sig.aborted) break;
-      setSimStage(n);
-      try {
-        const result = await runSimulate(params, n, sig);
-        if (!sig.aborted) applyMcResult(result);
-      } catch (e: any) {
-        if (e?.name === 'AbortError') break;
-        // non-fatal: stop further stages but don't alert
-        console.error(`MC stage ${n} failed:`, e);
-        break;
-      }
-    }
-
-    if (!sig.aborted) {
-      setLoading(false);
-      setSimStage(null);
-    }
-  };
-
-  const handleReset = () => {
-    abortRef.current?.abort();
-    setMetrics(defaultMetrics);
-    setEquityCurve([]);
-    setReturns([]);
-    setSimulations([]);
-    setMcPaths([]);
-    setMcFinalValues([]);
-    setMcSimCount(0);
-    setDates([]);
-    setLoading(false);
-    setSimStage(null);
-  };
-
-  const chartData  = chartTab === 'equity' ? equityCurve : returns;
-  const chartColor = chartTab === 'equity' ? '#f7931a' : '#26d9c0';
-  const hasData    = metrics.portfolio_value > 0;
-
-  // Stage label shown in epoch bar
-  const stageLabel = simStage !== null
-    ? `Simulating… ${simStage.toLocaleString()} paths`
-    : dates.length > 0
-      ? `${dates.length} trading days · ${mcSimCount.toLocaleString()} sims`
-      : 'Ready to run';
-
+export default function LandingPage() {
   return (
-    <div className="app-root">
-      <Sidebar
-        ticker={form.ticker}
-        portfolioValue={metrics.portfolio_value}
-        onRun={() => handleRun(form)}
-        loading={loading}
-      />
+    <div className="landing tone-up">
+      <header className="topbar">
+        <span className="logo">monteCore</span>
+        <Link className="pill" href="/app">Open app</Link>
+      </header>
 
-      <MetricsBar metrics={metrics} simCount={mcSimCount} />
-
-      <div className="main-content">
-        <div className="left-content">
-
-          {/* Backtest info bar */}
-          <div className="epoch-bar">
-            <div>
-              <div className="epoch-heading">monteCore</div>
-            </div>
-            <div className="epoch-block">
-              <div className="epoch-sub-label">Current Backtest</div>
-              <div className="epoch-name">
-                {form.ticker} — {
-                form.strategy === 'moving_average' ? 'Moving Average' :
-                form.strategy === 'rsi' ? 'RSI' :
-                form.strategy === 'bollinger_bands' ? 'Bollinger Bands' :
-                form.strategy === 'mean_reversion' ? 'Mean Reversion' :
-                form.strategy
-              }
-              </div>
-            </div>
-            <div className="epoch-progress-wrap">
-              {dates.length > 0 && (
-                <div className="epoch-dates">
-                  <span>{dates[0]}</span>
-                  <span>{dates[dates.length - 1]}</span>
-                </div>
-              )}
-              <div className="progress-bar-bg">
-                <div className="progress-bar-fill" style={{ width: dates.length > 0 ? '100%' : '0%' }} />
-              </div>
-            </div>
-            <div className="epoch-right-info">
-              {loading && simStage !== null && (
-                <span className="sim-stage-pulse" />
-              )}
-              {stageLabel}
+      <main>
+        <section className="hero">
+          <h1>Skill or luck?</h1>
+          <p>Find out if your trading strategy actually works.</p>
+          <Link className="pill solid" href="/app">Test a strategy</Link>
+          <div className="phone">
+            <div className="screen">
+              <h2>{NAMES[featured.ticker]}</h2>
+              <p className="muted">{STRATEGY_LABELS[featured.strategy]} strategy</p>
+              <PriceChart dates={example.dates} equity={example.equity} hold={example.hold} />
+              <ul>
+                <li>Beats holding <strong className="down">Failed</strong></li>
+                <li>Beats random timing <strong className="down">Failed</strong></li>
+                <li>Works on new data <strong className="down">Failed</strong></li>
+              </ul>
             </div>
           </div>
+        </section>
 
-          {/* Equity curve / Returns chart */}
-          <div className="chart-section">
-            <div className="chart-header">
-              <div className="chart-header-left">
-                <div className="chart-tabs">
-                  <div className={`chart-tab ${chartTab === 'equity' ? 'active' : ''}`} onClick={() => setChartTab('equity')}>
-                    Equity Curve
-                  </div>
-                  <div className={`chart-tab ${chartTab === 'returns' ? 'active' : ''}`} onClick={() => setChartTab('returns')}>
-                    Returns
-                  </div>
-                </div>
-                {hasData && (
-                  <div className="chart-allocation">
-                    <span>Return: <span className="alloc-val">{(metrics.total_return * 100).toFixed(1)}%</span></span>
-                    <span>Sharpe: <span className="alloc-val">{metrics.sharpe.toFixed(2)}</span></span>
-                    <span>MDD: <span className="alloc-val">{(metrics.drawdown * 100).toFixed(1)}%</span></span>
-                  </div>
-                )}
-              </div>
-              <select className="chart-time-select" defaultValue="all">
-                <option value="all">All time</option>
-              </select>
-            </div>
-            <ChartCard title="" data={chartData} color={chartColor} />
+        <section className="race">
+          <h2>Up {Math.round(featured.total_return * 100)}% feels great. Doing nothing made {Math.round(featured.hold_return * 100)}%.</h2>
+          <div className="race-chart">
+            <svg viewBox="0 0 1000 400" preserveAspectRatio="none" role="img" aria-label="Holding the stock finishes well above the strategy">
+              <path className="line hold" d={line(example.hold)} />
+              <path className="line" d={line(example.equity)} />
+            </svg>
           </div>
+          <div className="race-key"><span className="up">The strategy</span><span>Doing nothing</span></div>
+        </section>
 
-          {/* Monte Carlo multi-path + histogram chart */}
-          <MonteCarloChart
-            paths={mcPaths}
-            finalValues={mcFinalValues}
-            simulationCount={mcSimCount}
-            initialValue={10000}
-            isLoading={loading && simStage !== null}
-            simStage={simStage}
-          />
+        <section className="board">
+          <h2>{example.runs.length} backtests. {best < 3 ? 'Zero passed.' : 'Some passed.'}</h2>
+          <ul>
+            {example.runs.map(r => (
+              <li key={r.ticker + r.strategy}>
+                <Link href={`/app?ticker=${r.ticker}&strategy=${r.strategy}`}>
+                  <strong>{r.ticker}</strong>
+                  <span>{STRATEGY_LABELS[r.strategy]}</span>
+                  <strong className={r.total_return >= 0 ? 'up' : 'down'}>{r.total_return >= 0 ? '+' : ''}{pct(r.total_return)}</strong>
+                  <span className="muted">{r.passed} of 3 checks</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="fine-print">2020 to 2022, default settings, trading costs included. Passing means all three checks.</p>
+        </section>
 
-          {/* Scenario cards (Optimistic / Median / Conservative) */}
-          <MonteCarloPanel
-            simulations={simulations}
-            onRun={() => handleRun(form)}
-            loading={loading}
-            initialValue={10000}
-          />
+        <section className="closing">
+          <h2>Think yours is better?</h2>
+          <Link className="pill solid" href="/app">Prove it</Link>
+        </section>
+      </main>
 
-        </div>
-
-        <ControlPanel
-          ticker={form.ticker}
-          strategy={form.strategy}
-          shortWindow={form.shortWindow}
-          longWindow={form.longWindow}
-          rsiPeriod={form.rsiPeriod}
-          rsiOversold={form.rsiOversold}
-          rsiOverbought={form.rsiOverbought}
-          bbWindow={form.bbWindow}
-          bbNumStd={form.bbNumStd}
-          mrWindow={form.mrWindow}
-          mrZThreshold={form.mrZThreshold}
-          simulations={form.simulations}
-          commission={form.commission}
-          slippage={form.slippage}
-          onChange={handleChange}
-          onRun={() => handleRun(form)}
-          onReset={handleReset}
-          loading={loading}
-          metrics={metrics}
-        />
-      </div>
+      <footer>
+        <span>For learning only. Not financial advice.</span>
+        <a href="https://github.com/Dhivyeshp/MonteCore">GitHub</a>
+      </footer>
     </div>
   );
 }

@@ -1,21 +1,20 @@
 import './globals.css';
-import { Inter } from 'next/font/google';
+import { Figtree } from 'next/font/google';
 
-const inter = Inter({
+const figtree = Figtree({
   subsets: ['latin'],
-  variable: '--font-inter',
+  variable: '--font-figtree',
   display: 'swap',
-  weight: ['300', '400', '500', '600', '700', '800'],
 });
 
 export const metadata = {
   title: 'monteCore',
-  description: 'Quantitative trading backtesting dashboard',
+  description: 'Find out if a trading strategy is real or just luck',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en" className={figtree.variable}>
       <body>{children}</body>
     </html>
   );
