@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 import pandas as pd
 import numpy as np
@@ -12,6 +12,9 @@ from strategies.mean_reversion import generate_signals as mr_signals
 from engine.backtester import run_backtest
 from metrics.performance import compute_sharpe, compute_drawdown, compute_total_return
 from monte_carlo.simulator import run_simulation
+from validation.benchmark import benchmark_payload
+from validation.luck_test import run_luck_test
+from validation.walk_forward import run_walk_forward
 
 app = FastAPI()
 
@@ -24,7 +27,8 @@ app.add_middleware(
 )
 
 class BacktestRequest(BaseModel):
-    symbol: str
+    # Also used as a file name, so only plain ticker characters are allowed
+    symbol: str = Field(pattern=r"^[A-Z0-9^][A-Z0-9.=^-]{0,11}$")
     strategy: str = "moving_average"
     # SMA params
     short_window: int = 20
@@ -43,6 +47,13 @@ class BacktestRequest(BaseModel):
     n_simulations: int = 100
     commission: float = 0.001
     slippage: float = 0.0005
+
+
+def _load_prices(symbol: str) -> pd.DataFrame:
+    try:
+        return load_data(symbol)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 def _apply_strategy(df: pd.DataFrame, req: BacktestRequest) -> pd.DataFrame:
@@ -106,9 +117,32 @@ def _build_mc_payload(sim_df: pd.DataFrame, initial_value: float, n_sim: int) ->
 def health_check():
     return {"status": "ok"}
 
+WATCHLIST = ["AAPL", "NVDA", "TSLA", "MSFT", "SPY"]
+
+
+@app.get("/stocks")
+def stocks():
+    """Last price, past-year change and a small price line for each watchlist stock."""
+    out = []
+    for symbol in WATCHLIST:
+        try:
+            close = load_data(symbol)["Close"].dropna().iloc[-252:]
+        except Exception as e:   # one bad download should not empty the list
+            print(f"Skipping {symbol}: {e}")
+            continue
+        points = close.iloc[np.linspace(0, len(close) - 1, min(40, len(close)), dtype=int)]
+        out.append({
+            "ticker": symbol,
+            "price":  float(close.iloc[-1]),
+            "change": float(close.iloc[-1] / close.iloc[0] - 1),
+            "spark":  [round(float(v), 2) for v in points],
+        })
+    return out
+
+
 @app.post("/backtest")
 def backtest(req: BacktestRequest):
-    df = load_data(req.symbol)
+    df = _load_prices(req.symbol)
     df = _apply_strategy(df, req)
     df = run_backtest(df, commission=req.commission, slippage=req.slippage)
 
@@ -125,6 +159,7 @@ def backtest(req: BacktestRequest):
         "drawdown":     compute_drawdown(equity),
         "total_return": compute_total_return(equity),
         "equity_curve": equity.tolist(),
+        "benchmark":    benchmark_payload(df, req.commission, req.slippage),
         "dates":        pd.to_datetime(equity.index).strftime('%Y-%m-%d').tolist(),
     })
     return payload
@@ -134,7 +169,7 @@ def backtest(req: BacktestRequest):
 @app.post("/simulate")
 def simulate(req: BacktestRequest):
     """Progressive MC update — runs backtest to get returns then re-runs MC only."""
-    df = load_data(req.symbol)
+    df = _load_prices(req.symbol)
     df = _apply_strategy(df, req)
     df = run_backtest(df, commission=req.commission, slippage=req.slippage)
 
@@ -146,3 +181,33 @@ def simulate(req: BacktestRequest):
     sim_df = run_simulation(returns_series, n_simulations=n_sim)
 
     return _build_mc_payload(sim_df, initial_value, n_sim)
+
+# ── /validate  (is the strategy real or luck?) ────────────────────────────────
+
+def _warmup_days(req: BacktestRequest) -> int:
+    """Days before the strategy's indicators exist, when it cannot trade."""
+    return {
+        "moving_average":  max(req.short_window, req.long_window),
+        "rsi":             req.rsi_period,
+        "bollinger_bands": req.bb_window,
+        "mean_reversion":  req.mr_window,
+    }[req.strategy]
+
+
+@app.post("/validate")
+def validate(req: BacktestRequest):
+    """Luck test on the chosen settings, plus a walk-forward test of the strategy type."""
+    prices = _load_prices(req.symbol)
+    df = _apply_strategy(prices.copy(), req)
+    df = run_backtest(df, commission=req.commission, slippage=req.slippage)
+
+    warmup = _warmup_days(req)
+    if len(df) < warmup + 60:
+        raise HTTPException(status_code=400, detail=f"Not enough price history for {req.symbol}")
+
+    cost = req.commission + req.slippage
+    live = df.iloc[warmup:]   # random strategies must not get days the real one couldn't trade
+    return {
+        "luck_test":    run_luck_test(live['Daily_Return'], live['Position'], cost),
+        "walk_forward": run_walk_forward(prices, req.strategy, cost),
+    }
