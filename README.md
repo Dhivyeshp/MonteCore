@@ -19,7 +19,7 @@ A backtest that made 34% looks great until you learn that holding the stock made
 | **Beats random timing** | Would random trades have done as well? | It beats about 95% of 2,000 random strategies that trade about as often |
 | **Works on new data** | Does it hold up on days it never saw? | It is tuned on 252 days, traded on the next 63, rolled forward, and still has a positive Sharpe above holding's |
 
-The landing page runs 8 backtests on Apple and NVIDIA from 2020 to 2022, trading costs included. None of them passes all three.
+The landing page runs 8 backtests on Apple and NVIDIA from 2020 to now, trading costs included, and updates itself as new prices come in. On 2020 to 2022 prices, none of them passed all three.
 
 ## What else it does
 
@@ -63,6 +63,7 @@ pytest tests
 | `POST /simulate` | More simulations for the same settings |
 | `POST /validate` | The luck test and the walk-forward test, each with a `passed` flag |
 | `GET /stocks` | Prices and small charts for the watchlist |
+| `GET /examples` | The landing page's 8 backtests, rerun when prices change |
 
 ```json
 {

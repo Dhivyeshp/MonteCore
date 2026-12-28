@@ -1,6 +1,10 @@
 const sign = (v: number) => (v < 0 ? '−' : '');
 
-export const pct = (v: number) => `${sign(v)}${Math.abs(v * 100).toFixed(1)}%`;
+export const pct = (v: number) => {
+  const size = Math.abs(v * 100);
+  // Past 1,000% the decimal is noise
+  return `${sign(v)}${size >= 1000 ? Math.round(size).toLocaleString('en-US') : size.toFixed(1)}%`;
+};
 export const num = (v: number) => `${sign(v)}${Math.abs(v).toFixed(2)}`;
 export const usd = (v: number, digits = 0) =>
   `${sign(v)}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;

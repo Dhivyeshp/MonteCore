@@ -58,6 +58,7 @@ export async function runBacktest(params: BacktestParams, signal?: AbortSignal) 
 
 export interface Stock {
   ticker: string;
+  date: string;
   price: number;
   change: number;
   spark: number[];

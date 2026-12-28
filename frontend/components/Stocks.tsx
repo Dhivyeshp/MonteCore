@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useState } from 'react';
 import { getStocks, type Stock } from '../lib/api';
-import { NAMES, pct, TICKERS, usd } from '../lib/format';
+import { day, NAMES, pct, TICKERS, usd } from '../lib/format';
 
 const Spark: React.FC<{ values: number[] }> = ({ values }) => {
   const lo = Math.min(...values);
@@ -39,7 +39,9 @@ const Stocks: React.FC<{ current: string; onPick: (ticker: string) => void }> = 
           </button>
         );
       })}
-      <p className="fine-print">Change over the last year of data.</p>
+      <p className="fine-print">
+        Change over the past year.{stocks.length > 0 && ` Prices through ${day(stocks.map(s => s.date).sort()[stocks.length - 1])}.`}
+      </p>
     </section>
   );
 };

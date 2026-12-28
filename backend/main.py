@@ -1,3 +1,4 @@
+import threading
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -133,11 +134,56 @@ def stocks():
         points = close.iloc[np.linspace(0, len(close) - 1, min(40, len(close)), dtype=int)]
         out.append({
             "ticker": symbol,
+            "date":   close.index[-1].strftime("%Y-%m-%d"),
             "price":  float(close.iloc[-1]),
             "change": float(close.iloc[-1] / close.iloc[0] - 1),
             "spark":  [round(float(v), 2) for v in points],
         })
     return out
+
+
+EXAMPLE_TICKERS = ["AAPL", "NVDA"]
+EXAMPLE_STRATEGIES = ["moving_average", "rsi", "bollinger_bands", "mean_reversion"]
+_examples = {}   # newest price dates -> result, so this only runs again when prices change
+_examples_lock = threading.Lock()
+
+
+def _run_example(ticker: str, strategy: str) -> dict:
+    req = BacktestRequest(symbol=ticker, strategy=strategy)
+    result = backtest(req)
+    checks = validate(req)
+    hold = result["benchmark"]
+    return {
+        "ticker":       ticker,
+        "strategy":     strategy,
+        "total_return": float(result["total_return"]),
+        "hold_return":  hold["total_return"],
+        "checks": {
+            "hold": bool(result["sharpe"] > hold["sharpe"]),
+            "luck": bool(checks["luck_test"].get("passed", False)),
+            "walk": bool(checks["walk_forward"].get("passed", False)),
+        },
+        "dates":  result["dates"],
+        "equity": [round(v, 2) for v in result["equity_curve"]],
+        "hold":   [round(v, 2) for v in hold["equity_curve"]],
+    }
+
+
+@app.get("/examples")
+def examples():
+    """Landing page results: every strategy on two stocks, plus one run in full to feature."""
+    with _examples_lock:
+        key = tuple(str(_load_prices(t).index[-1]) for t in EXAMPLE_TICKERS)
+        if key not in _examples:
+            runs = [_run_example(t, s) for t in EXAMPLE_TICKERS for s in EXAMPLE_STRATEGIES]
+            # The best story is a strategy that made money and still lost to holding
+            featured = next((r for r in runs if 0 < r["total_return"] < r["hold_return"]), runs[0])
+            _examples.clear()
+            _examples[key] = {
+                "featured": featured,
+                "runs": [{k: r[k] for k in ("ticker", "strategy", "total_return", "hold_return", "checks")} for r in runs],
+            }
+        return _examples[key]
 
 
 @app.post("/backtest")

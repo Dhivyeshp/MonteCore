@@ -1,4 +1,4 @@
-from data.data_loader import fetch_data, save_data, load_data
+from data.data_loader import load_data
 from strategies.moving_average import generate_signals
 from engine.backtester import run_backtest
 from metrics.performance import compute_sharpe, compute_drawdown, compute_total_return
@@ -6,30 +6,24 @@ from monte_carlo.simulator import run_simulation
 import matplotlib.pyplot as plt
 
 symbol = 'NVDA'
-start = '2020-01-01'
-end = '2023-01-01'
 
-# Step 1: Fetch and save data (run once)
-df = fetch_data(symbol, start, end)
-save_data(df, symbol)
-
-# Step 2: Load data
+# Step 1: Load data (downloads it when needed)
 df = load_data(symbol)
 
-# Step 3: Generate signals
+# Step 2: Generate signals
 df = generate_signals(df)
 
-# Step 4: Run backtest
+# Step 3: Run backtest
 df = run_backtest(df)
 
-# Step 5: Compute metrics
+# Step 4: Compute metrics
 returns = df['Strategy_Return']
 equity = df['Equity_Curve']
 print('Sharpe:', compute_sharpe(returns))
 print('Max Drawdown:', compute_drawdown(equity))
 print('Total Return:', compute_total_return(equity))
 
-# Step 6: Monte Carlo simulation (optional)
+# Step 5: Monte Carlo simulation (optional)
 simulations = run_simulation(returns)
 # Plot a few Monte Carlo simulation paths
 plt.figure(figsize=(12, 6))
