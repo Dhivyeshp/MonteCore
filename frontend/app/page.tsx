@@ -26,7 +26,7 @@ export default function LandingPage() {
       </header>
 
       <main>
-        <section className="hero" data-scene="pin">
+        <section className="hero" data-scene="pin" data-track="0:0 .38:.5 .6:.5 1:1">
           <div className="stage">
             <svg className="hero-lines" viewBox="0 0 1000 400" preserveAspectRatio="none" aria-hidden="true">
               <path className="far" d={line(example.hold)} />
@@ -52,7 +52,7 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="race" data-scene="pin">
+        <section className="race" data-scene="pin" data-track="0:0 .38:.44 .56:.44 .82:.9 1:.9">
           <div className="stage">
             <h2>
               <span>Up {Math.round(featured.total_return * 100)}% feels great.</span>{' '}
@@ -70,20 +70,22 @@ export default function LandingPage() {
         </section>
 
         <section className="board" data-scene="enter">
-          <h2>{example.runs.length} backtests. {best < 3 ? 'Zero passed.' : 'Some passed.'}</h2>
-          <ul>
-            {example.runs.map(r => (
-              <li key={r.ticker + r.strategy}>
-                <Link href={`/app?ticker=${r.ticker}&strategy=${r.strategy}`}>
-                  <strong>{r.ticker}</strong>
-                  <span>{STRATEGY_LABELS[r.strategy]}</span>
-                  <strong className={r.total_return >= 0 ? 'up' : 'down'}>{r.total_return >= 0 ? '+' : ''}{pct(r.total_return)}</strong>
-                  <span className="muted">{r.passed} of 3 checks</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <p className="fine-print">2020 to 2022, default settings, trading costs included. Passing means all three checks.</p>
+          <div className="board-stage">
+            <h2>{example.runs.length} backtests. {best < 3 ? 'Zero passed.' : 'Some passed.'}</h2>
+            <ul>
+              {example.runs.map(r => (
+                <li key={r.ticker + r.strategy}>
+                  <Link href={`/app?ticker=${r.ticker}&strategy=${r.strategy}`}>
+                    <strong>{r.ticker}</strong>
+                    <span>{STRATEGY_LABELS[r.strategy]}</span>
+                    <strong className={r.total_return >= 0 ? 'up' : 'down'}>{r.total_return >= 0 ? '+' : ''}{pct(r.total_return)}</strong>
+                    <span className="muted">{r.passed} of 3 checks</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="fine-print">2020 to 2022, default settings, trading costs included. Passing means all three checks.</p>
+          </div>
         </section>
 
         <section className="closing" data-scene="enter">

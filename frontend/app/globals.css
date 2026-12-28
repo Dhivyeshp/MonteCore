@@ -231,9 +231,9 @@ svg path, svg line { vector-effect: non-scaling-stroke; }
   .stage { position: sticky; top: 64px; height: calc(100svh - 64px); overflow: clip; }
 
   /* 1. Fly past the headline while the phone rises, then zoom into its chart */
-  .hero { height: 340svh; }
+  .hero { height: 460svh; }
   .hero .stage {
-    --out: clamp(0, var(--p) / 0.28, 1);
+    --out: clamp(0, var(--p) / 0.2, 1);
     --rise: clamp(0, var(--p) / 0.42, 1);
     --zoom: clamp(0, (var(--p) - 0.58) / 0.42, 1);
     perspective: 1400px;
@@ -265,7 +265,7 @@ svg path, svg line { vector-effect: non-scaling-stroke; }
 
   /* 2. The two lines draw one after the other as the camera pulls back */
   /* Overlaps the hero so it takes over exactly when the zoom ends */
-  .race { height: 320svh; margin-top: -100svh; pointer-events: none; }
+  .race { height: 460svh; margin-top: -100svh; pointer-events: none; }
   .race .stage {
     --in: clamp(0, var(--p) / 0.1, 1);
     --ours: clamp(0, (var(--p) - 0.06) / 0.36, 1);
@@ -287,7 +287,14 @@ svg path, svg line { vector-effect: non-scaling-stroke; }
   .race-end.hold { opacity: calc((var(--theirs) - 0.94) * 17); }
 
   /* 3. The results lie back in space, then tilt up to face you */
-  .board { overflow: clip; perspective: 1100px; max-width: none; }
+  .board { max-width: none; }
+  .board-stage { overflow: clip; perspective: 1100px; }
+  @media (min-width: 861px) and (min-height: 700px) {
+    /* Holds once it is flat. Smaller windows can't fit it all, so there it just scrolls. */
+    .board { height: 190svh; padding: 0 28px; }
+    .board-stage { position: sticky; top: 64px; height: calc(100svh - 64px); display: flex; flex-direction: column; justify-content: center; }
+    .board ul { width: 100%; margin-top: 48px; }
+  }
   .board h2 { opacity: calc(var(--p) * 2.2 - 0.3); transform: scale(calc(1.7 - var(--p) * 0.7)); }
   .board ul {
     max-width: 1064px; margin-left: auto; margin-right: auto;
@@ -296,7 +303,7 @@ svg path, svg line { vector-effect: non-scaling-stroke; }
   }
 
   /* 4. The last question comes forward */
-  .closing { overflow: clip; }
+  .closing { overflow: clip; min-height: 82svh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .closing h2 { opacity: calc(var(--p) * 1.6); transform: scale(calc(0.45 + var(--p) * 0.55)); }
 
   @media (max-width: 860px) { .race h2 { --grow: 0.12; } }
